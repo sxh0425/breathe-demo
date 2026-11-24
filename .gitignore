@@ -1,0 +1,7 @@
+# 本地实验参数和 MATLAB 编辑器备份
+/configs/*.mat
+*.asv
+
+# 本地系统文件
+Thumbs.db
+.DS_Store
