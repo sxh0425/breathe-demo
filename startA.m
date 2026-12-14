@@ -29,12 +29,13 @@ if isempty(devices)
 end
 labels = cell(1, numel(devices));
 for k = 1:numel(devices)
-    labels{k} = sprintf('%d   %s', devices(k).DeviceIndex, devices(k).DeviceName);
+    labels{k} = sprintf('%d   %s   (%g Hz)', devices(k).DeviceIndex, ...
+        devices(k).DeviceName, devices(k).DefaultSampleRate);
 end
 [selected, ok] = listdlg('Name', '选择电脑 A 的播放输出', ...
     'PromptString', {'先低音量测试，确认耳机和第 3 通道都有信号。', ...
                      '每次按设备名称选择同一输出，编号可能变化。'}, ...
-    'ListString', labels, 'SelectionMode', 'single', 'ListSize', [540 135], ...
+    'ListString', labels, 'SelectionMode', 'single', 'ListSize', [630 135], ...
     'OKString', '使用此输出', 'CancelString', '取消');
 if ~ok
     return
@@ -42,11 +43,25 @@ end
 config = defaultConfig();
 config.outputDevice = devices(selected).DeviceIndex;
 config.outputName = devices(selected).DeviceName;
+% 先确定采样率，再计算节拍、同步声和分段位置，避免直接改变播放速度。
+config.sampleRate = devices(selected).DefaultSampleRate;
 fprintf('本次播放输出为 %s\n', labels{selected});
 
 if choice == 1
-    % 与系统播放器对照时使用同一个 WAV，两个声道数据完全一致。
+    % 设备默认采样率与对照文件不同时，按相同的节奏重新合成。
     [samples, fs] = audioread(fullfile(folder, 'checkAudio.wav'), 'native');
+    if fs ~= config.sampleRate
+        fs = config.sampleRate;
+        config.inhaleBeats = 5;  % 与现场对照文件一致，仅影响第 1 项
+        config.exhaleBeats = 6;
+        track = zeros(22*fs, 1, 'int16');
+        track(1:10*fs) = generateAudio(config, 10);
+        beep = syncBeep(config);
+        for second = 12:2:20
+            track(second*fs + (1:numel(beep))) = beep;
+        end
+        samples = [track track];
+    end
     device = PsychPortAudio('Open', config.outputDevice, 1, 1, fs, 2);
     closeAudio = onCleanup(@() PsychPortAudio('Close', device));
     PsychPortAudio('FillBuffer', device, single(samples.') / 32768);
