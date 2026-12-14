@@ -20,54 +20,17 @@ if ~ok
     return
 end
 
-% 13 是 Windows WASAPI。只列出可以播放双声道的端点，排除录音及回环输入。
-InitializePsychSound(1);
-devices = PsychPortAudio('GetDevices', 13);
-devices = devices([devices.NrOutputChannels] >= 2);
-if isempty(devices)
-    error('没有找到双声道 WASAPI 播放设备，请检查电脑 A 的音频设备。');
-end
-labels = cell(1, numel(devices));
-for k = 1:numel(devices)
-    labels{k} = sprintf('%d   %s   (%g Hz)', devices(k).DeviceIndex, ...
-        devices(k).DeviceName, devices(k).DefaultSampleRate);
-end
-[selected, ok] = listdlg('Name', '选择电脑 A 的播放输出', ...
-    'PromptString', {'先低音量测试，确认耳机和第 3 通道都有信号。', ...
-                     '每次按设备名称选择同一输出，编号可能变化。'}, ...
-    'ListString', labels, 'SelectionMode', 'single', 'ListSize', [630 135], ...
-    'OKString', '使用此输出', 'CancelString', '取消');
-if ~ok
-    return
-end
+% 沿用现场验证过的 MATLAB 默认输出，不手动选声卡。
 config = defaultConfig();
-config.outputDevice = devices(selected).DeviceIndex;
-config.outputName = devices(selected).DeviceName;
-% 先确定采样率，再计算节拍、同步声和分段位置，避免直接改变播放速度。
-config.sampleRate = devices(selected).DefaultSampleRate;
-fprintf('本次播放输出为 %s\n', labels{selected});
-
 if choice == 1
-    % 设备默认采样率与对照文件不同时，按相同的节奏重新合成。
-    [samples, fs] = audioread(fullfile(folder, 'checkAudio.wav'), 'native');
-    if fs ~= config.sampleRate
-        fs = config.sampleRate;
-        config.inhaleBeats = 5;  % 与现场对照文件一致，仅影响第 1 项
-        config.exhaleBeats = 6;
-        track = zeros(22*fs, 1, 'int16');
-        track(1:10*fs) = generateAudio(config, 10);
-        beep = syncBeep(config);
-        for second = 12:2:20
-            track(second*fs + (1:numel(beep))) = beep;
-        end
-        samples = [track track];
+    [y, fs] = audioread(fullfile(folder, 'checkAudio.wav'));
+    player = audioplayer(y, fs);
+    cleanup = onCleanup(@() delete(player));
+    disp('前 10 秒为呼吸节拍，安静 2 秒后每 2 秒一声滴，共 5 声。');
+    play(player);
+    while isplaying(player)
+        pause(0.05);
     end
-    device = PsychPortAudio('Open', config.outputDevice, 1, 1, fs, 2);
-    closeAudio = onCleanup(@() PsychPortAudio('Close', device));
-    PsychPortAudio('FillBuffer', device, single(samples.') / 32768);
-    disp('开始录音对照。前 10 秒为呼吸节拍，安静 2 秒后每 2 秒一声滴，共 5 声。');
-    PsychPortAudio('Start', device, 1, 0, 1);
-    PsychPortAudio('Stop', device, 1, 1);
     disp('播放结束。请回看第 3 通道的完整 22 秒，检查两组声音。');
     return
 end
@@ -103,5 +66,5 @@ else
     config.segmentDurationSec = 300;
 end
 window = main(config);
-window.Name = [items{choice} '  |  ' labels{selected}];
+window.Name = [items{choice} '  |  MATLAB 默认输出'];
 end

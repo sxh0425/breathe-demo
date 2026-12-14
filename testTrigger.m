@@ -7,15 +7,15 @@ end
 if ~isempty(findall(groot, 'Tag', 'BreathingDemoWindow'))
     error('请先关闭呼吸实验窗口，再单独测试打标。');
 end
-% 直接调用时用系统默认设备，startA 会传入现场选中的播放设备。
 if nargin < 2
     config = defaultConfig();
 end
+% 与正式任务相同，使用 MATLAB 默认输出，短音结束后留出静音。
 beep = syncBeep(config);
-InitializePsychSound(1);
-player = PsychPortAudio('Open', config.outputDevice, 1, 1, config.sampleRate, 2);
-closePlayer = onCleanup(@() PsychPortAudio('Close', player));
-PsychPortAudio('FillBuffer', player, single([beep beep].') / 32768);
+track = zeros(round(0.5 * config.sampleRate), 2);
+track(1:numel(beep), :) = double([beep beep]) / 32768;
+player = audioplayer(track, config.sampleRate);
+closePlayer = onCleanup(@() delete(player));
 if useHardware
     sendMarker();
     resetPort = onCleanup(@() sendMarker(0));
@@ -26,7 +26,7 @@ end
 
 trial = (1:5)';
 markerCall = nan(5, 1);
-audioEstimate = nan(5, 1);
+playCall = nan(5, 1);
 firstTime = GetSecs() + 0.5;
 for k = 1:5
     WaitSecs('UntilTime', firstTime + (k-1)*2);
@@ -34,14 +34,16 @@ for k = 1:5
         markerCall(k) = GetSecs();
         sendMarker(k);
     end
-    audioEstimate(k) = PsychPortAudio('Start', player, 1, 0, 1);
+    playCall(k) = GetSecs();
+    play(player);
     if useHardware
         WaitSecs(config.triggerWidthSec);
         sendMarker(0);
     end
-    PsychPortAudio('Stop', player, 1, 1);
+    while isplaying(player)
+        pause(0.01);
+    end
 end
-% 该差值只描述本机调用与声卡估计，不代表脑电收到码与实录滴声的时间差。
-estimateMs = (audioEstimate - markerCall) * 1000;
-logTable = table(trial, markerCall, audioEstimate, estimateMs);
+% 两列均为电脑 A 上的函数调用时刻。实际延迟需要采集设备测量。
+logTable = table(trial, markerCall, playCall);
 end

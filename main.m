@@ -194,32 +194,12 @@ window.Visible = 'on';
 
         setPreviewControls(true);
         try
-            if isempty(defaults.outputDevice)
-                playPreview(readCalibration(), 0);
-            else
-                previewOnDevice(readCalibration());
-            end
+            playPreview(readCalibration(), 0);
         catch err
             showPreviewError(err);
         end
     end
 
-    function previewOnDevice(config)
-        % 电脑 A 试听固定使用选中的输出。队列只存一拍高音和一拍低音，
-        % 按吸呼拍数分别重复，再自动循环，长周期也不用整段分配内存。
-        fs = config.sampleRate;
-        n = round(fs * 60 / config.bpm);
-        high = generateAudio(config, n/fs, 0);
-        low = generateAudio(config, n/fs, config.inhaleBeats);
-        pair = single([high; low].') / 32768;
-        player = PsychPortAudio('Open', config.outputDevice, 1, 1, fs, 2);
-        PsychPortAudio('FillBuffer', player, [pair; pair]);
-        PsychPortAudio('UseSchedule', player, 1, 2);
-        % 采样位置从 0 开始，末尾参数 1 表示保留该段供下一周期重用。
-        PsychPortAudio('AddToSchedule', player, 0, config.inhaleBeats, 0, n-1, 0, 1);
-        PsychPortAudio('AddToSchedule', player, 0, config.exhaleBeats, n, 2*n-1, 0, 1);
-        PsychPortAudio('Start', player, [], 0, 0);
-    end
 
     function playPreview(config, firstBeat)
         % 从指定拍开始试听。周期很长时分段生成，下一段接着当前拍号播放。
@@ -239,7 +219,8 @@ window.Visible = 'on';
         if nextBeat ~= firstBeat
             onFinished = @(~) playPreview(config, nextBeat);
         end
-        thisPlayer = audioplayer(audio, sampleRate);
+        % 与实验相同，左右声道都播放同一条呼吸节拍。
+        thisPlayer = audioplayer(double([audio audio]) / 32768, sampleRate);
         player = thisPlayer;
         player.StopFcn = @(~, ~) previewFinished(thisPlayer, onFinished);
         play(player);
@@ -367,10 +348,6 @@ window.Visible = 'on';
         if ~isempty(player)
             oldPlayer = player;
             player = [];
-            if ~isempty(defaults.outputDevice)
-                PsychPortAudio('Close', oldPlayer);
-                return
-            end
             % 手动停止时先移除回调，避免把主动停止误认为自然结束并触发续播。
             oldPlayer.StopFcn = [];
             stop(oldPlayer);

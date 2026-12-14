@@ -1,16 +1,12 @@
-# MATLAB 呼吸节律预实验 V0.8 · 方案 A
+# MATLAB 呼吸节律预实验 V0.9 · 方案 A
 
 先校准呼吸节律，再连续播放已确认的高低音节拍。受试者意识到走神时按一次空格，然后重新关注呼吸。
 
 ## 电脑 A 现场使用
 
-把 `breathe_A_v08.zip` 复制到电脑 A，关闭旧实验窗口，全部解压到新的可写文件夹。将 MATLAB 当前文件夹切换到包含本说明的目录，运行 `startA`。每次完成后关闭实验窗口，再运行同一入口。无人联调时先开启采集，测试音量从低开始。
+把 `breathe_A_v09.zip` 复制到电脑 A，关闭旧实验窗口，全部解压到新的可写文件夹。将 MATLAB 当前文件夹切换到包含本说明的目录，运行 `startA`。每次完成后关闭实验窗口，再运行同一入口。无人联调时先开启采集，测试音量从低开始。
 
-电脑 A 入口显示并使用所选设备报告的默认采样率，不修改系统设置。若采样率与原 WAV 不同，第 1 项按相同节奏和频率重新合成。正式任务同样先生成整段音频再播放，实验参数和 WAV 记录本次使用的采样率。组内对比时请固定已验证的设备及采样率。如果实验要求严格使用 48000 Hz，请只选已验证支持该格式的设备。
-
-每次选好任务，再按名称选择 WASAPI 播放设备。列表仅显示至少双声道的输出，设备编号可能随电脑和重启变化。程序不修改系统设置。建议先确认 Windows 播放器用哪个设备能同时送到耳机与第 3 通道，用第 1 项逐一验证实验室确认的输出。某一路只在耳机或只在录音端有信号时，请先核对现场路由。不要直接用两块独立声卡分别播放相同的刺激做同步。
-
-第 2 至 4 项请重新选择验证通过的同一设备。第 3、4 项的循环试听和实验共用所选的输出，名称与编号会保存在 `experiment.config.outputName` 和 `experiment.config.outputDevice`。直接运行 `main` 或 `testTrigger` 不经过设备选择。
+沿用已经测试成功的 MATLAB 默认音频输出。保持电脑 A 当前的默认播放设备和调音台设置，程序无需选择声卡。全部任务用 `audioplayer` 播放，音频为 48000 Hz、16 位、双声道。第 2 至 4 项仍用 Psychtoolbox 计时，第 3、4 项还用它记录空格键。
 
 1. **声音对照**。LabChart 开始记录后选择第 1 项。前 10 秒是已在现场看见波形的刺激片段（120 BPM、吸 5 拍、呼 6 拍），随后安静 2 秒，在第 12、14、16、18、20 秒各播放一声滴。回看完整 22 秒。若看不到，直接用 Windows 播放同一份 `checkAudio.wav`，比较第 3 通道，并核对两种播放器使用的输出设备。
 2. **五次打标**。确认 Cogent 地址 3FF8 和测试编码适用，开启脑电和音频记录，选择第 2 项。观察五声滴与脑电码 1 至 5。若缺码或漏音，先排查端口和音频线路。
@@ -23,17 +19,17 @@
 
 ## 启动与配置
 
-在桌面版 MATLAB 中打开项目目录，输入 `main`。校准可直接使用 MATLAB。正式实验需要在同一 MATLAB 会话安装并配置 [Psychtoolbox](https://psychtoolbox.org/docs/DownloadPsychtoolbox)，可用 `which GetSecs`、`which PsychPortAudio`、`which KbQueueCreate` 和 `which KbEventGet` 检查路径。
+现场打标请用 `startA`。单独输入 `main` 可进行无打标练习。正式实验需要在同一 MATLAB 会话安装并配置 [Psychtoolbox](https://psychtoolbox.org/docs/DownloadPsychtoolbox)，可用 `which GetSecs`、`which WaitSecs`、`which KbQueueCreate` 和 `which KbEventGet` 检查路径。
 
 - 在 `defaultConfig.m` 修改 `config.durationSec` 后重新打开程序。默认 1800 秒，总时长须为 300 秒的正整数倍。每段固定 300 秒，由 `config.segmentDurationSec` 定义。
 - 在 `defaultConfig.m` 设置 `config.experimenterMonitor` 和 `config.participantMonitor`。编号对应 `get(groot,'MonitorPositions')` 的行号。双屏使用扩展模式，单屏开发时使用两个窗口。
-- 默认 `config.labSync = false`，保持单声道呼吸引导，不操作端口。走神按键和实验结束只记软件事件。
+- 默认 `config.labSync = false`，双耳只播放呼吸引导，不操作端口。走神按键和实验结束只记软件事件。
 
 ## 公用电脑联调（先不戴耳机、不安排被试）
 
 1. 如只需五声短音，关闭呼吸程序后运行 `testTrigger(false)`。两侧输出相同，每隔约两秒一声。
 2. 请实验室确认该机使用 Cogent、端口地址为 `3FF8`，测试码 1 至 5 可用。先检查 `which config_io` 和 `which outp`。开启脑电和音频记录，然后运行 `T = testTrigger(true)`。每次先写码，紧接着请求播放，启动后等待 50 毫秒再写 0。结束时检查保存的脑电文件中是否依次出现 1 至 5，并与录音的五个起点配对。
-3. `T.estimateMs` 仅表示本机播放起点估计与调用写码间的毫秒差。若音频与 Trigger 由同一采集时钟记录，用录音中滴声起点时间减对应标记时间，检查多次差值及波动。两套独立时钟需先建立共同参照。电脑直录不能验证耳机声学延迟。
+3. `T.markerCall` 和 `T.playCall` 分别是请求写码和请求播放的时间，单位为秒。二者的差值只反映代码调用顺序。若音频与 Trigger 由同一采集时钟记录，用录音中滴声起点时间减对应标记时间，检查多次差值及波动。两套独立时钟需先建立共同参照。电脑直录不能验证耳机声学延迟。
 
 ## 连续呼吸任务中的同步
 
@@ -41,7 +37,9 @@
 
 独立分路设置 `config.splitSync = true` 仅适用于已确认左路送被试双耳、右路单独送记录仪的环境。方案 A 无需修改此项。
 
-正式播放只启动一次。第一个码在启动队列前写出，后续各码按段号提前调用。默认提前 10 毫秒是给软件调度的预留量，需实测校验，与独立测试的即时启动不同。主机繁忙可能错过目标，无法保证实际电信号和录音起点顺序。已错过的码不补发。按段核对脑电记录才能确认是否收到。
+程序先把完整的 `stimulus.wav` 写到本次结果目录，再通过 `audioread` 读取并创建播放器。30 分钟的 WAV 约占 346 MB，读取后还需数 GB 可用内存。准备期间请等待，避免重复点击。整场只执行一次 `play`，分段处不会暂停或重新播放。
+
+第一个码在调用 `play` 前写出。其余码以调用 `play` 的电脑时间为基准，计划在各段起点前 10 毫秒写出。这 10 毫秒是软件预留值。播放启动、声卡时钟与系统调度都会影响实际差值，错过的码不补发。第 2 项每声单独启动播放器，不能直接用它推断第 3、4 项后五个码与滴声的时间差。
 
 ## 操作
 
@@ -50,7 +48,7 @@
 3. 可在 `configs/` 保存和加载个人的 BPM、吸气拍数、呼气拍数和音量。确认节律会停止试听，并把当前节律带到实验准备页。
 4. 点击「开始实验」。受试者窗口只显示固定指导语。实验者在主窗口查看进度、分段和按键统计，可用鼠标点击「结束实验」提前保存退出。
 
-正式实验先一次生成全长音频，再按采样点切分并预装至一个 [PsychPortAudio 播放队列](https://psychtoolbox.org/docs/BasicSoundScheduleDemo)。段间沿用同一条采样时间轴，整个队列只启动一次。键盘事件使用 [KbEventGet](https://psychtoolbox.org/docs/KbEventGet) 提供的时间戳。
+键盘事件使用 [KbEventGet](https://psychtoolbox.org/docs/KbEventGet) 提供的时间戳。
 
 ## 数据
 
@@ -58,14 +56,16 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `experiment.mat` | 参数、计划时长、估计的实际时长、分段起始采样点、所有事件、完成状态、有效刺激样本数和音频驱动状态。 |
+| `experiment.mat` | 参数、计划时长、软件计时、分段起始采样点、所有事件、完成状态和播放器报告的进度。 |
 | `events.csv` | 分段开始、走神觉察和实验结束。段号从 1 开始。数值缺项表示该字段不适用。 |
-| `stimulus.wav` | 完整数字刺激。左右相同仅存一列，独立分路存两列。提前结束按 MAT 中的 `playedStimulusSamples` 确定有效范围。实际声卡输出需用采集设备回录验证。 |
+| `stimulus.wav` | 完整双声道刺激。提前结束时用 MAT 中的 `playedStimulusSamples` 估算播到的位置。实际声卡输出需用采集设备回录验证。 |
 
-CSV 中，`relative_time` 以声音起点为零。对分段事件它是采样位置换算出的相对时间，对按键是原始按键秒数减声音起点。时间点均使用 GetSecs 时间基准。
+WAV 在打标前生成。如果准备阶段取消或出错，文件夹可能只有 WAV。确认是否完成请查看 MAT 中的 `experiment.completed`，并核对采集记录。
 
-- `absolute_time` 为原始按键时间戳或软件记录事件的时间。
-- `scheduled_time` 为计划时间，`audio_estimated_time` 为依据声卡起止估计和采样位置得到的时间。
+- `playCallTime` 和 `playReturnTime` 记录调用 `play` 前后两个时刻。`actualDurationSec` 从调用播放计到程序发现播放结束或响应停止。播放器的启动和缓冲会影响这个时长。
+- CSV 的 `relative_time` 对分段表示 WAV 内的时间，对按键表示按键时刻减 `playCallTime`。时间单位为秒。
+- `absolute_time` 为按键时间戳或软件记录事件的时间。`scheduled_time` 按 `playCallTime` 加上计划偏移量计算。电脑 A 上的时间使用 GetSecs 基准。
+- `audioplayer` 没有提供实测出声时刻，`audio_estimated_time` 留为 NaN。实际录音请看 LabChart 第 3 通道。
 - `marker_call_time` 为调用打标函数前读取的时间，未调用时为 NaN。`hardware_marker_sent` 为 1 表示写码调用正常返回。分段码等于 `segment_index`，默认依次为 1 至 6。硬件接收时刻由课题组采集设备提供。
 
 ## 代码入口
