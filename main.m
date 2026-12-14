@@ -1,5 +1,8 @@
-function window = main()
-% MAIN 启动节律校准、实验准备和实验者监控界面。
+function window = main(defaults)
+% MAIN 启动界面并返回窗口。单独运行用默认设置，电脑 A 入口可传入本次设置。
+if nargin == 0
+    defaults = defaultConfig();
+end
 
 % 再次运行 main 时回到已有窗口，避免打开第二个播放任务。
 window = findall(groot, 'Type', 'figure', 'Tag', 'BreathingDemoWindow');
@@ -8,7 +11,6 @@ if ~isempty(window)
     return
 end
 
-defaults = defaultConfig();
 configFolder = fullfile(fileparts(mfilename('fullpath')), 'configs');
 beatLimits = [1 Inf];                              % 吸气和呼气各从 1 拍起，无上限
 confirmed = [];                                   % 点击确认时保存到内存
@@ -83,7 +85,11 @@ resetButton = uibutton(calibrationButtons, 'Text', '恢复默认', 'ButtonPushed
 % 实验准备页只展示已确认节律和操作按钮。
 experimentPage = uigridlayout(pages, [4 1], 'Padding', [0 0 0 0], 'Visible', 'off', ...
     'RowHeight', {29, 142, '1x', 34}, 'BackgroundColor', background);
-uilabel(experimentPage, 'Text', '实验准备', 'FontSize', 20, 'FontWeight', 'bold');
+heading = '实验准备';
+if defaults.labSync
+    heading = sprintf('实验准备　%g 秒　每 %g 秒打标', defaults.durationSec, defaults.segmentDurationSec);
+end
+uilabel(experimentPage, 'Text', heading, 'FontSize', 20, 'FontWeight', 'bold');
 confirmedPanel = uipanel(experimentPage, 'Title', '已确认节律', 'BackgroundColor', [1 1 1]);
 confirmedLabel = uilabel(uigridlayout(confirmedPanel, [1 1], 'BackgroundColor', [1 1 1]), ...
     'FontSize', 14, 'VerticalAlignment', 'center');

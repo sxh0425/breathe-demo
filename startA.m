@@ -1,0 +1,70 @@
+function startA()
+% STARTA 电脑 A 的现场入口。无参数，选择一次检查或打开实验窗口。
+% 请在解压目录运行，避免 MATLAB 调用其他版本的同名文件。
+folder = fileparts(mfilename('fullpath'));
+if ~strcmpi(pwd, folder)
+    error('请将 MATLAB 当前文件夹切换到 %s，再运行 startA。', folder);
+end
+if ~isempty(findall(groot, 'Tag', 'BreathingDemoWindow'))
+    error('请先关闭上一次的呼吸实验窗口，再运行 startA。');
+end
+items = {'1   声音对照　22 秒　不发码', ...
+         '2   五声滴与五个触发码　无被试', ...
+         '3   联调　60 秒　每 10 秒打标', ...
+         '4   实验　1800 秒　每 300 秒打标'};
+[choice, ok] = listdlg('Name', '呼吸实验 · 电脑 A', ...
+    'PromptString', '先开启采集，再选择任务。首次请选第 1 项。', ...
+    'ListString', items, 'SelectionMode', 'single', 'ListSize', [380 112], ...
+    'OKString', '继续', 'CancelString', '取消');
+if ~ok
+    return
+end
+
+if choice == 1
+    % 与系统播放器对照时使用同一个 WAV，两个声道数据完全一致。
+    [samples, fs] = audioread(fullfile(folder, 'checkAudio.wav'), 'native');
+    InitializePsychSound(1);
+    device = PsychPortAudio('Open', [], 1, 1, fs, 2);
+    closeAudio = onCleanup(@() PsychPortAudio('Close', device));
+    PsychPortAudio('FillBuffer', device, single(samples.') / 32768);
+    disp('开始录音对照。前 10 秒为呼吸节拍，安静 2 秒后每 2 秒一声滴，共 5 声。');
+    PsychPortAudio('Start', device, 1, 0, 1);
+    PsychPortAudio('Stop', device, 1, 1);
+    disp('播放结束。请回看第 3 通道的完整 22 秒，检查两组声音。');
+    return
+end
+
+% 开启硬件前显式显示端口和码值，避免误向未知端口写入。
+if isempty(which('config_io')) || isempty(which('outp'))
+    error('当前 MATLAB 找不到 config_io 或 outp，请在实验室打标电脑上运行。');
+end
+config = defaultConfig();
+if choice == 2
+    description = '将立即播放 5 声滴并发送码 1 至 5。请勿安排被试。';
+elseif config.splitSync
+    description = '左路呼吸音，右路同步声。仅限已确认独立分路的设备。分段码 1 至 6。';
+else
+    description = '左右均播放呼吸节拍，无额外滴声。分段码 1 至 6。';
+end
+answer = questdlg({description, '已确认本机使用 Cogent 端口 3FF8，且上述编码可用？'}, ...
+    '确认实验室接口', '已确认', '取消', '取消');
+if ~strcmp(answer, '已确认')
+    return
+end
+if choice == 2
+    disp(testTrigger(true));
+    return
+end
+
+% 只修改当次配置，关闭窗口后可重新选时长，不需要手改源文件。
+config.labSync = true;
+if choice == 3
+    config.durationSec = 60;
+    config.segmentDurationSec = 10;
+else
+    config.durationSec = 1800;
+    config.segmentDurationSec = 300;
+end
+window = main(config);
+window.Name = items{choice};
+end

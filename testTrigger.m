@@ -10,9 +10,9 @@ end
 config = defaultConfig();
 beep = syncBeep(config);
 InitializePsychSound(1);
-player = PsychPortAudio('Open', [], 1, 1, config.sampleRate, 1);
+player = PsychPortAudio('Open', [], 1, 1, config.sampleRate, 2);
 closePlayer = onCleanup(@() PsychPortAudio('Close', player));
-PsychPortAudio('FillBuffer', player, single(beep.') / 32768);
+PsychPortAudio('FillBuffer', player, single([beep beep].') / 32768);
 if useHardware
     sendMarker();
     resetPort = onCleanup(@() sendMarker(0));

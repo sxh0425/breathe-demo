@@ -44,7 +44,7 @@ if config.labSync
     resetPort = onCleanup(@() sendMarker(0));
 end
 audio = generateAudio(config, config.durationSec);
-if config.labSync
+if config.labSync && config.splitSync
     % 分路输出。左路完整保留原始呼吸刺激，右路每段起点写入一次短音。
     % 只增加通道，不增加时间，也不重新计算段首的吸呼相位。
     beep = syncBeep(config);
@@ -75,12 +75,18 @@ plannedStart = NaN;
 
 try
     InitializePsychSound(1);
-    audioHandle = PsychPortAudio('Open', [], 1, 1, sampleRate, size(audio, 2));
+    % 联调和正式任务都打开同一默认双声道设备，避免只给单侧送声。
+    channels = 1 + double(config.labSync);
+    audioHandle = PsychPortAudio('Open', [], 1, 1, sampleRate, channels);
     PsychPortAudio('UseSchedule', audioHandle, 1, numSegments);
     for index = 1:numSegments
         first = segmentStartSamples(index);
         % 只转换当前段。音量已在生成时应用，PTB 要求「通道 × 采样点」。
         segment = single(audio(first:first+segmentSamples-1, :).') / 32768;
+        if config.labSync && ~config.splitSync
+            % 共享音频线路时给两侧同样的呼吸音。仅复制当前段，节省内存。
+            segment = repmat(segment, 2, 1);
+        end
         buffers(index) = PsychPortAudio('CreateBuffer', audioHandle, segment);
         if ~PsychPortAudio('AddToSchedule', audioHandle, buffers(index), 1)
             error('无法将第 %d 段音频加入播放队列。', index);
