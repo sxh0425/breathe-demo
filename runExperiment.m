@@ -65,9 +65,9 @@ plannedStart = NaN;
 
 try
     InitializePsychSound(1);
-    % 联调和正式任务都打开同一默认双声道设备，避免只给单侧送声。
+    % 联调和正式任务使用 startA 选择的双声道输出。
     channels = 1 + double(config.labSync);
-    audioHandle = PsychPortAudio('Open', [], 1, 1, sampleRate, channels);
+    audioHandle = PsychPortAudio('Open', config.outputDevice, 1, 1, sampleRate, channels);
     PsychPortAudio('UseSchedule', audioHandle, 1, numSegments);
     for index = 1:numSegments
         first = segmentStartSamples(index);

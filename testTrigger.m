@@ -1,4 +1,4 @@
-function logTable = testTrigger(useHardware)
+function logTable = testTrigger(useHardware, config)
 % TESTTRIGGER 无被试联调。testTrigger(false) 只发声，testTrigger(true) 先写码再发声。
 % 返回本机时间记录。第 1 至 5 码每隔约两秒出现一次，采集开始后再运行。
 if nargin == 0
@@ -7,10 +7,13 @@ end
 if ~isempty(findall(groot, 'Tag', 'BreathingDemoWindow'))
     error('请先关闭呼吸实验窗口，再单独测试打标。');
 end
-config = defaultConfig();
+% 直接调用时用系统默认设备，startA 会传入现场选中的播放设备。
+if nargin < 2
+    config = defaultConfig();
+end
 beep = syncBeep(config);
 InitializePsychSound(1);
-player = PsychPortAudio('Open', [], 1, 1, config.sampleRate, 2);
+player = PsychPortAudio('Open', config.outputDevice, 1, 1, config.sampleRate, 2);
 closePlayer = onCleanup(@() PsychPortAudio('Close', player));
 PsychPortAudio('FillBuffer', player, single([beep beep].') / 32768);
 if useHardware

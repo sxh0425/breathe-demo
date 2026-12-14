@@ -20,11 +20,34 @@ if ~ok
     return
 end
 
+% 13 是 Windows WASAPI。只列出可以播放双声道的端点，排除录音及回环输入。
+InitializePsychSound(1);
+devices = PsychPortAudio('GetDevices', 13);
+devices = devices([devices.NrOutputChannels] >= 2);
+if isempty(devices)
+    error('没有找到双声道 WASAPI 播放设备，请检查电脑 A 的音频设备。');
+end
+labels = cell(1, numel(devices));
+for k = 1:numel(devices)
+    labels{k} = sprintf('%d   %s', devices(k).DeviceIndex, devices(k).DeviceName);
+end
+[selected, ok] = listdlg('Name', '选择电脑 A 的播放输出', ...
+    'PromptString', {'先低音量测试，确认耳机和第 3 通道都有信号。', ...
+                     '每次按设备名称选择同一输出，编号可能变化。'}, ...
+    'ListString', labels, 'SelectionMode', 'single', 'ListSize', [540 135], ...
+    'OKString', '使用此输出', 'CancelString', '取消');
+if ~ok
+    return
+end
+config = defaultConfig();
+config.outputDevice = devices(selected).DeviceIndex;
+config.outputName = devices(selected).DeviceName;
+fprintf('本次播放输出为 %s\n', labels{selected});
+
 if choice == 1
     % 与系统播放器对照时使用同一个 WAV，两个声道数据完全一致。
     [samples, fs] = audioread(fullfile(folder, 'checkAudio.wav'), 'native');
-    InitializePsychSound(1);
-    device = PsychPortAudio('Open', [], 1, 1, fs, 2);
+    device = PsychPortAudio('Open', config.outputDevice, 1, 1, fs, 2);
     closeAudio = onCleanup(@() PsychPortAudio('Close', device));
     PsychPortAudio('FillBuffer', device, single(samples.') / 32768);
     disp('开始录音对照。前 10 秒为呼吸节拍，安静 2 秒后每 2 秒一声滴，共 5 声。');
@@ -38,7 +61,6 @@ end
 if isempty(which('config_io')) || isempty(which('outp'))
     error('当前 MATLAB 找不到 config_io 或 outp，请在实验室打标电脑上运行。');
 end
-config = defaultConfig();
 if choice == 2
     description = '将立即播放 5 声滴并发送码 1 至 5。请勿安排被试。';
 elseif config.splitSync
@@ -52,7 +74,7 @@ if ~strcmp(answer, '已确认')
     return
 end
 if choice == 2
-    disp(testTrigger(true));
+    disp(testTrigger(true, config));
     return
 end
 
@@ -66,5 +88,5 @@ else
     config.segmentDurationSec = 300;
 end
 window = main(config);
-window.Name = items{choice};
+window.Name = [items{choice} '  |  ' labels{selected}];
 end
