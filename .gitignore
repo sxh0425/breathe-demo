@@ -3,6 +3,15 @@
 /results/
 *.asv
 
+# 本地交付包、实验室参考资料和原始采集文件
+/breathe_A_v*.zip
+/breathe_lab_v*.zip
+/Delay_test_gjx.rar
+/Delay_test_gjx/
+/师兄代码-打标.txt
+*.bdf
+*.adicht
+
 # 本地系统文件
 Thumbs.db
 .DS_Store
