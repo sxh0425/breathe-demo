@@ -1,5 +1,6 @@
 # 本地实验参数和 MATLAB 编辑器备份
 /configs/*.mat
+/results/
 *.asv
 
 # 本地系统文件
