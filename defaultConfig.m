@@ -19,12 +19,12 @@ config.fadeDurationSec = 0.005; % 单边淡入或淡出时长，分别为 5 毫�
 
 % 单独运行 main 时不发码。startA 联调和实验会单独开启打标。
 config.labSync = false;
-% 电脑 A 默认左右输出相同。只有确认左路送双耳、右路单独录音才改为 true。
+% 方案 A：双耳均播放呼吸音和同步滴声。只有独立分路设备才改为 true。
 config.splitSync = false;
 config.syncFreqHz = 2000;       % 联调初值，需确认采集带宽足够
 config.syncDurationSec = 0.030;
-config.syncGain = 0.15;         % 从较低电平开始，检查录音是否清晰、削波
+config.syncGain = 0.15;         % 混音时滴声增益还受校准音量限制
 config.triggerWidthSec = 0.050; % 端口写入后至少保持这么久再复位
 config.triggerLeadSec = 0.010;  % 连续播放时预留的发送提前量，不是实测延迟
-config.version = '0.5';
+config.version = '0.6';
 end

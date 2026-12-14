@@ -44,7 +44,7 @@ if choice == 2
 elseif config.splitSync
     description = '左路呼吸音，右路同步声。仅限已确认独立分路的设备。分段码 1 至 6。';
 else
-    description = '左右均播放呼吸节拍，无额外滴声。分段码 1 至 6。';
+    description = '方案 A：双耳均能听到呼吸节拍和每段开头的滴声。分段码 1 至 6。';
 end
 answer = questdlg({description, '已确认本机使用 Cogent 端口 3FF8，且上述编码可用？'}, ...
     '确认实验室接口', '已确认', '取消', '取消');
