@@ -17,5 +17,13 @@ config.sampleRate = 48000;      % 每秒采样点数
 config.waveform = 'sine';       % 提示音波形固定为正弦波
 config.fadeDurationSec = 0.005; % 单边淡入或淡出时长，分别为 5 毫秒
 
-config.version = '0.3';
+% 仅在公用电脑已确认 Cogent 端口和音频分路后开启。
+% 左路送被试双耳，右路只送记录设备。普通耳机不能直接这样用。
+config.labSync = false;
+config.syncFreqHz = 2000;       % 联调初值，需确认采集带宽足够
+config.syncDurationSec = 0.030;
+config.syncGain = 0.15;         % 从较低电平开始，检查录音是否清晰、削波
+config.triggerWidthSec = 0.050; % 端口写入后至少保持这么久再复位
+config.triggerLeadSec = 0.010;  % 连续播放时预留的发送提前量，不是实测延迟
+config.version = '0.4';
 end

@@ -30,10 +30,30 @@ else
 end
 
 resultFolder = '';
-[audio, sampleRate] = generateAudio(config, config.durationSec);
+sampleRate = config.sampleRate;
 segmentSamples = config.segmentDurationSec * sampleRate;
 segmentStartSamples = (0:numSegments-1)' * segmentSamples + 1;  % MATLAB 从 1 开始索引
 segmentOffsets = (segmentStartSamples - 1) / sampleRate;
+markerCalls = nan(numSegments, 1);
+if config.labSync
+    if numSegments > 255 || segmentSamples ~= round(segmentSamples) || ...
+            config.segmentDurationSec <= config.triggerLeadSec + max(config.triggerWidthSec, config.syncDurationSec)
+        error('请检查分段设置。段号须在 1 至 255 之间，每段须容纳完整同步声和触发脉冲。');
+    end
+    sendMarker();  % 在播放前确认端口可用，不允许硬件失败后静默运行
+    resetPort = onCleanup(@() sendMarker(0));
+end
+audio = generateAudio(config, config.durationSec);
+if config.labSync
+    % 分路输出。左路完整保留原始呼吸刺激，右路每段起点写入一次短音。
+    % 只增加通道，不增加时间，也不重新计算段首的吸呼相位。
+    beep = syncBeep(config);
+    audio(:, 2) = 0;
+    for index = 1:numSegments
+        first = segmentStartSamples(index);
+        audio(first:first+numel(beep)-1, 2) = beep;
+    end
+end
 events = table('Size', [0 10], ...
     'VariableTypes', {'string', 'double', 'double', 'double', 'double', ...
         'double', 'double', 'logical', 'double', 'double'}, ...
@@ -55,12 +75,12 @@ plannedStart = NaN;
 
 try
     InitializePsychSound(1);
-    audioHandle = PsychPortAudio('Open', [], 1, 1, sampleRate, 1);
+    audioHandle = PsychPortAudio('Open', [], 1, 1, sampleRate, size(audio, 2));
     PsychPortAudio('UseSchedule', audioHandle, 1, numSegments);
     for index = 1:numSegments
         first = segmentStartSamples(index);
         % 只转换当前段。音量已在生成时应用，PTB 要求「通道 × 采样点」。
-        segment = single(audio(first:first+segmentSamples-1).') / 32768;
+        segment = single(audio(first:first+segmentSamples-1, :).') / 32768;
         buffers(index) = PsychPortAudio('CreateBuffer', audioHandle, segment);
         if ~PsychPortAudio('AddToSchedule', audioHandle, buffers(index), 1)
             error('无法将第 %d 段音频加入播放队列。', index);
@@ -88,7 +108,17 @@ try
     [~, ~, held] = KbCheck();
     spaceHeld = held(spaceKey);
     plannedStart = GetSecs() + 0.15;
+    if config.labSync
+        % 首段先写码，再启动整个队列。后续各段不重启声卡。
+        WaitSecs('UntilTime', plannedStart - config.triggerLeadSec);
+        markerCalls(1) = GetSecs();
+        sendMarker(1);
+    end
     audioStart = PsychPortAudio('Start', audioHandle, [], plannedStart, 1);
+    if config.labSync
+        WaitSecs(config.triggerWidthSec);
+        sendMarker(0);
+    end
     if ~isfinite(audioStart) || audioStart <= 0
         error('PsychPortAudio 未返回有效的声音开始时间。');
     end
@@ -107,6 +137,21 @@ try
         end
         recordSegments(now, numSegments);
         readSpaceEvents(Inf);
+        if config.labSync && nextSegment <= numSegments && isnan(markerCalls(nextSegment))
+            % 声音由队列按采样点输出。临近下一段时先写码，避免界面刷新占用这段时间。
+            target = audioStart + segmentOffsets(nextSegment);
+            writeAt = target - config.triggerLeadSec;
+            if GetSecs() >= writeAt - 0.025
+                WaitSecs('UntilTime', writeAt);
+                if GetSecs() < target && ~shouldStop()
+                    markerCalls(nextSegment) = GetSecs();
+                    sendMarker(nextSegment);
+                    WaitSecs(config.triggerWidthSec);
+                    sendMarker(0);
+                end
+                continue
+            end
+        end
         if now >= nextRefresh && isvalid(operatorWindow)
             refreshMonitor('运行中', now - audioStart);
             nextRefresh = now + 0.25;
@@ -121,7 +166,7 @@ try
     [~, finalBufferPosition, xruns, audioStopEstimate] = PsychPortAudio('Stop', audioHandle, stopMode, 1);
     audioStatus = PsychPortAudio('GetStatus', audioHandle);
     % Stop 返回当前缓冲内的位置，ElapsedOutSamples 才是整个队列的累计采样数。
-    playedSamples = min(numel(audio), audioStatus.ElapsedOutSamples);
+    playedSamples = min(size(audio, 1), audioStatus.ElapsedOutSamples);
     endTime = audioStopEstimate;
     if ~isfinite(endTime) || endTime < audioStart
         audioStopEstimate = NaN;
@@ -145,7 +190,10 @@ catch err
 end
 releaseResources();
 
-completed = ~stoppedEarly && playedSamples == numel(audio);
+completed = ~stoppedEarly && playedSamples == size(audio, 1);
+if config.labSync && any(isnan(markerCalls(1:reachedSegments)))
+    warning('部分分段未能提前打标，请检查 events.csv 中的 hardware_marker_sent。');
+end
 experiment = struct('config', config, 'plannedDurationSec', config.durationSec, ...
     'actualDurationSec', actualDuration, 'segmentDurationSec', config.segmentDurationSec, ...
     'sampleRate', sampleRate, 'scheduledAudioStartTime', plannedStart, ...
@@ -179,12 +227,12 @@ if isvalid(operatorWindow)
 end
 
     function recordSegments(untilTime, lastSegment)
-        % 根据全局起始采样点打标，播放器在这里不受控制。
+        % 只登记实际到达的段。错过的触发不补发，结束后也不能再发码。
         while nextSegment <= lastSegment && audioStart + segmentOffsets(nextSegment) <= untilTime
             offset = segmentOffsets(nextSegment);
             recordedAt = GetSecs();
-            markerAt = GetSecs();
-            sent = sendMarker('SEGMENT_START');
+            markerAt = markerCalls(nextSegment);
+            sent = ~isnan(markerAt);
             events(end+1, :) = {"SEGMENT_START", nextSegment, nextSegment, offset, recordedAt, ...
                 plannedStart + offset, markerAt, sent, audioStart + offset, segmentStartSamples(nextSegment)}; %#ok<AGROW>
             nextSegment = nextSegment + 1;
