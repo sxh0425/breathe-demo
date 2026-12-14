@@ -20,17 +20,16 @@ if ~ok
     return
 end
 
-% 沿用现场验证过的 MATLAB 默认输出，不手动选声卡。
+% 现场所有声音都通过同一个 MME 输出播放。
 config = defaultConfig();
 if choice == 1
     [y, fs] = audioread(fullfile(folder, 'checkAudio.wav'));
-    player = audioplayer(y, fs);
-    cleanup = onCleanup(@() delete(player));
+    device = openMME(fs);
+    cleanup = onCleanup(@() PsychPortAudio('Close', device));
+    PsychPortAudio('FillBuffer', device, y');
     disp('前 10 秒为呼吸节拍，安静 2 秒后每 2 秒一声滴，共 5 声。');
-    play(player);
-    while isplaying(player)
-        pause(0.05);
-    end
+    PsychPortAudio('Start', device, 1, 0, 1);
+    PsychPortAudio('Stop', device, 1, 1);
     disp('播放结束。请回看第 3 通道的完整 22 秒，检查两组声音。');
     return
 end
@@ -66,5 +65,5 @@ else
     config.segmentDurationSec = 300;
 end
 window = main(config);
-window.Name = [items{choice} '  |  MATLAB 默认输出'];
+window.Name = [items{choice} '  |  V10 · MME'];
 end

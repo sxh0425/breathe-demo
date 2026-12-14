@@ -10,12 +10,13 @@ end
 if nargin < 2
     config = defaultConfig();
 end
-% 与正式任务相同，使用 MATLAB 默认输出，短音结束后留出静音。
+% 与正式任务共用 MME 输出，短音结束后留出静音。
 beep = syncBeep(config);
 track = zeros(round(0.5 * config.sampleRate), 2);
 track(1:numel(beep), :) = double([beep beep]) / 32768;
-player = audioplayer(track, config.sampleRate);
-closePlayer = onCleanup(@() delete(player));
+device = openMME(config.sampleRate);
+closePlayer = onCleanup(@() PsychPortAudio('Close', device));
+PsychPortAudio('FillBuffer', device, track');
 if useHardware
     sendMarker();
     resetPort = onCleanup(@() sendMarker(0));
@@ -35,14 +36,12 @@ for k = 1:5
         sendMarker(k);
     end
     playCall(k) = GetSecs();
-    play(player);
+    PsychPortAudio('Start', device, 1, 0, 1);
     if useHardware
         WaitSecs(config.triggerWidthSec);
         sendMarker(0);
     end
-    while isplaying(player)
-        pause(0.01);
-    end
+    PsychPortAudio('Stop', device, 1, 1);
 end
 % 两列均为电脑 A 上的函数调用时刻。实际延迟需要采集设备测量。
 logTable = table(trial, markerCall, playCall);

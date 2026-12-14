@@ -194,36 +194,27 @@ window.Visible = 'on';
 
         setPreviewControls(true);
         try
-            playPreview(readCalibration(), 0);
+            playPreview(readCalibration());
         catch err
             showPreviewError(err);
         end
     end
 
-
-    function playPreview(config, firstBeat)
-        % 从指定拍开始试听。周期很长时分段生成，下一段接着当前拍号播放。
-        releasePreview();
-        samplesPerBeat = round(config.sampleRate * 60 / config.bpm);
-        cycleBeats = config.inhaleBeats + config.exhaleBeats;
-        targetBeats = ceil(60 * config.sampleRate / samplesPerBeat);
-        bufferBeats = targetBeats;
-        if cycleBeats <= 2 * targetBeats
-            % 短周期优先生成整周期的缓冲，播完后直接重放。
-            bufferBeats = ceil(targetBeats / cycleBeats) * cycleBeats;
-        end
-        duration = bufferBeats * samplesPerBeat / config.sampleRate;
-        [audio, sampleRate] = generateAudio(config, duration, firstBeat);
-        nextBeat = mod(firstBeat + bufferBeats, cycleBeats);
-        onFinished = @play;
-        if nextBeat ~= firstBeat
-            onFinished = @(~) playPreview(config, nextBeat);
-        end
-        % 与实验相同，左右声道都播放同一条呼吸节拍。
-        thisPlayer = audioplayer(double([audio audio]) / 32768, sampleRate);
-        player = thisPlayer;
-        player.StopFcn = @(~, ~) previewFinished(thisPlayer, onFinished);
-        play(player);
+    function playPreview(config)
+        % 只准备一拍高音和一拍低音，由声卡队列按设定拍数循环播放。
+        % 这样即使吸呼拍数很大，也不需要分配整个周期的内存。
+        fs = config.sampleRate;
+        n = round(fs * 60 / config.bpm);
+        high = generateAudio(config, n/fs, 0);
+        low = generateAudio(config, n/fs, config.inhaleBeats);
+        pair = double([high; low]') / 32768;
+        player = openMME(fs);
+        PsychPortAudio('FillBuffer', player, [pair; pair]);
+        PsychPortAudio('UseSchedule', player, 1, 2);
+        % 队列中的采样点从 0 开始。末尾的 1 让两段保留在队列中循环使用。
+        PsychPortAudio('AddToSchedule', player, 0, config.inhaleBeats, 0, n-1, 0, 1);
+        PsychPortAudio('AddToSchedule', player, 0, config.exhaleBeats, n, 2*n-1, 0, 1);
+        PsychPortAudio('Start', player, [], 0, 0);
     end
 
     function setPreviewControls(isPreviewing)
@@ -332,26 +323,11 @@ window.Visible = 'on';
         end
     end
 
-    function previewFinished(source, onFinished)
-        % 当前试听段结束后续播，忽略已释放播放器的回调。
-        if isequal(source, player)
-            try
-                onFinished(source);
-            catch err
-                showPreviewError(err);
-            end
-        end
-    end
-
     function releasePreview()
-        % 先解绑结束回调，再停止并释放试听播放器。
+        % 关闭本次试听设备，同时停止循环并释放队列。
         if ~isempty(player)
-            oldPlayer = player;
+            PsychPortAudio('Close', player);
             player = [];
-            % 手动停止时先移除回调，避免把主动停止误认为自然结束并触发续播。
-            oldPlayer.StopFcn = [];
-            stop(oldPlayer);
-            delete(oldPlayer);
         end
     end
 

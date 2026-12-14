@@ -26,5 +26,5 @@ config.syncDurationSec = 0.030;
 config.syncGain = 0.15;         % 混音时滴声增益还受校准音量限制
 config.triggerWidthSec = 0.050; % 端口写入后至少保持这么久再复位
 config.triggerLeadSec = 0.010;  % 连续播放时预留的发送提前量，不是实测延迟
-config.version = '0.9';
+config.version = '0.10';
 end

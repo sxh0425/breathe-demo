@@ -6,7 +6,7 @@ numSegments = config.durationSec / config.segmentDurationSec;
 if ~isfinite(numSegments) || config.segmentDurationSec <= 0 || numSegments < 1 || numSegments ~= fix(numSegments)
     error('breathe:InvalidDuration', '正式实验时长必须为 %g 秒的正整数倍。', config.segmentDurationSec);
 end
-required = {'GetSecs', 'WaitSecs', 'KbName', 'KbCheck', ...
+required = {'InitializePsychSound', 'PsychPortAudio', 'GetSecs', 'WaitSecs', 'KbName', 'KbCheck', ...
     'KbQueueCreate', 'KbQueueStart', 'KbQueueFlush', 'KbEventGet', 'KbQueueStop', 'KbQueueRelease'};
 missing = required(cellfun(@(name) isempty(which(name)), required));
 if ~isempty(missing)
@@ -43,13 +43,16 @@ if config.labSync
     sendMarker();  % 在播放前确认端口可用，不允许硬件失败后静默运行
     resetPort = onCleanup(@() sendMarker(0));
 end
-% 播放前写入完整刺激，再用现场验证的双声道 WAV 读取方式准备播放器。
+% 先确认 MME 可用，整场只打开一次设备。正常返回或意外退出都会关闭。
+[device, output] = openMME(sampleRate);
+closePlayer = onCleanup(@() PsychPortAudio('Close', device));
+config.outputDevice = output.DeviceIndex;
+config.outputName = output.DeviceName;
 resultsRoot = fullfile(fileparts(mfilename('fullpath')), 'results');
 timestamp = char(datetime('now', 'Format', 'yyyyMMdd_HHmmss_SSS'));
 sessionFolder = fullfile(resultsRoot, timestamp);
 mkdir(sessionFolder);
-player = preparePlayer(config, segmentStartSamples, fullfile(sessionFolder, 'stimulus.wav'));
-closePlayer = onCleanup(@() delete(player));
+prepareAudio(device, config, segmentStartSamples, fullfile(sessionFolder, 'stimulus.wav'));
 
 events = table('Size', [0 10], ...
     'VariableTypes', {'string', 'double', 'double', 'double', 'double', ...
@@ -86,7 +89,7 @@ if config.labSync
     sendMarker(1);
 end
 playCallTime = GetSecs();
-play(player);
+PsychPortAudio('Start', device, 1, 0, 1);
 playReturnTime = GetSecs();
 if config.labSync
     WaitSecs(config.triggerWidthSec);
@@ -95,7 +98,11 @@ end
 
 nextRefresh = playCallTime;
 stoppedEarly = false;
-while isplaying(player)
+while true
+    audioStatus = PsychPortAudio('GetStatus', device);
+    if ~audioStatus.Active
+        break
+    end
     if shouldStop()
         stoppedEarly = true;
         break
@@ -104,7 +111,7 @@ while isplaying(player)
     recordSegments(now, numSegments);
     readSpaceEvents(Inf);
     if config.labSync && nextSegment <= numSegments && isnan(markerCalls(nextSegment))
-        % 整场只调用一次 play。后续按播放请求时间推算各段起点，提前写码。
+        % MME 的起播时间戳可能为零。用播放请求时间推算各段起点，提前写码。
         target = playCallTime + segmentOffsets(nextSegment);
         writeAt = target - config.triggerLeadSec;
         if GetSecs() >= writeAt - 0.025
@@ -126,14 +133,12 @@ while isplaying(player)
     WaitSecs('YieldSecs', 0.005);
 end
 
-% 手动停止前读取播放器进度。自然播完后 CurrentSample 会复位。
+% 自然结束时等到尾部播放完。提前结束时立即请求停止。
+PsychPortAudio('Stop', device, double(~stoppedEarly), 1);
 endTime = GetSecs();
-if stoppedEarly
-    playedSamples = max(0, player.CurrentSample - 1);
-    stop(player);
-else
-    playedSamples = player.TotalSamples;
-end
+audioStatus = PsychPortAudio('GetStatus', device);
+totalSamples = round(config.durationSec * sampleRate);
+playedSamples = min(totalSamples, audioStatus.ElapsedOutSamples);
 KbQueueStop();
 actualDuration = endTime - playCallTime;
 reachedSegments = nnz(segmentStartSamples <= playedSamples);
@@ -145,13 +150,14 @@ events(lateKey, :) = [];
 events(end+1, :) = {"EXP_END", 1, NaN, actualDuration, endTime, ...
     playCallTime + config.durationSec, NaN, false, NaN, NaN};
 
-completed = ~stoppedEarly;
+completed = ~stoppedEarly && playedSamples == totalSamples;
 if config.labSync && any(isnan(markerCalls(1:reachedSegments)))
     warning('部分分段未能提前打标，请检查 events.csv 中的 hardware_marker_sent。');
 end
 experiment = struct('config', config, 'plannedDurationSec', config.durationSec, ...
     'actualDurationSec', actualDuration, 'segmentDurationSec', config.segmentDurationSec, ...
-    'sampleRate', sampleRate, 'playbackMethod', 'audioplayer', ...
+    'sampleRate', sampleRate, 'playbackMethod', 'PsychPortAudio MME', ...
+    'finalAudioStatus', audioStatus, ...
     'playCallTime', playCallTime, 'playReturnTime', playReturnTime, ...
     'segmentStartSamples', segmentStartSamples, 'events', sortrows(events, 'absolute_time'), ...
     'endTime', endTime, 'completed', completed, 'stoppedByOperator', stoppedEarly, ...
@@ -168,8 +174,10 @@ if isvalid(operatorWindow)
     if keyCount > 0, lastKeyTime = keyEvents.relative_time(end); end
     if completed
         status = '实验结束';
-    else
+    elseif stoppedEarly
         status = '实验已提前结束';
+    else
+        status = '音频未完整播放，请检查记录';
     end
     refreshMonitor(status, actualDuration);
 end
@@ -218,16 +226,15 @@ end
 
 end
 
-function player = preparePlayer(config, segmentStartSamples, filename)
-% 生成并保存本次刺激，返回已准备好的播放器。所有文件读写均在首次打标前完成。
+function prepareAudio(device, config, segmentStartSamples, filename)
+% 在首次打标前完成音频生成、保存和预装，避免分段时重新启动播放。
 audio = experimentAudio(config, segmentStartSamples);
 if size(audio, 2) == 1
     audio = [audio audio];
 end
 audiowrite(filename, audio, config.sampleRate, 'BitsPerSample', 16);
-clear audio
-[y, fs] = audioread(filename);
-player = audioplayer(y, fs);
+% 将写入 WAV 的同一份整数样本转为「声道 × 采样点」。单精度节省长音频内存。
+PsychPortAudio('FillBuffer', device, single(audio') / 32768);
 end
 
 function window = showParticipant(position)
